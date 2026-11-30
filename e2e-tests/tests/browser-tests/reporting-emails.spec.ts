@@ -4,6 +4,7 @@ import {
   addUserToProject,
   createProjectWithUserAndDevice,
   createUser,
+  ProjectBundle,
 } from "@/helpers/create-test-entities";
 import { TestApiImpl } from "@shared/client";
 import { TestDeviceHandle, TestUserHandle } from "@shared/client/types";
@@ -43,6 +44,22 @@ const submitBatteryEventFromDevice = (
       dateTimes: [atTime.toISOString()],
     },
     atTime,
+  );
+
+// The digest script works out a project's timezone from its latest recording, and skips projects
+// that don't have any recordings yet.  Tests that would otherwise only have battery activity upload
+// a thermal recording first.  Users in those tests aren't opted into thermal visits, so it doesn't
+// count as activity for them.
+const uploadRecordingToSetProjectTimezone = (
+  project: ProjectBundle,
+  cptvFile: ArrayBuffer,
+  atTime: Date,
+) =>
+  uploadThermalRecordingsFromDeviceWithTimesAndDurations(
+    [{ tracks: ["rodent"], recordingDateTime: atTime }],
+    project.getDevice(),
+    project.locationBase,
+    cptvFile,
   );
 
 test("Users can opt into fine-grained options of activity digest emails", async ({ page }) => {
@@ -567,6 +584,7 @@ test("Battery status digest emails are only sent when there is new battery activ
       },
     },
   });
+  await uploadRecordingToSetProjectTimezone(project, smallCptv, initialDateTime);
 
   const runTimeForPeriod = (period: number) => {
     const runTime = addDays(initialDateTime, period);
@@ -649,7 +667,10 @@ test("Battery status digest emails are only sent when there is new battery activ
   );
 });
 
-test("Battery status digest excludes devices with no lastConnectionTime", async ({ page }) => {
+test("Battery status digest excludes devices with no lastConnectionTime", async ({
+  smallCptv,
+  page,
+}) => {
   const initialDateTime = new Date("2026-05-01T10:00:00Z");
   const project = await createProjectWithUserAndDevice({ initialDateTime });
   const adminUserHandle = project.getAdminUser();
@@ -662,6 +683,7 @@ test("Battery status digest excludes devices with no lastConnectionTime", async 
       dailyDigest: { visitsReport: false, audioReport: false, batteryReport: true },
     },
   });
+  await uploadRecordingToSetProjectTimezone(project, smallCptv, initialDateTime);
   const runTimeForPeriod = (period: number) => {
     const runTime = addDays(initialDateTime, period);
     runTime.setHours(9);
@@ -723,6 +745,7 @@ test("Battery status digest excludes devices with no lastConnectionTime", async 
 });
 
 test("Battery status digest includes older battery readings when other activity triggers the email", async ({
+  smallCptv,
   standardAudio,
   page,
 }) => {
@@ -737,6 +760,7 @@ test("Battery status digest includes older battery readings when other activity 
       dailyDigest: { visitsReport: false, audioReport: true, batteryReport: true },
     },
   });
+  await uploadRecordingToSetProjectTimezone(project, smallCptv, initialDateTime);
   const runTimeForPeriod = (period: number) => {
     const runTime = addDays(initialDateTime, period);
     runTime.setHours(9);
@@ -789,6 +813,7 @@ test("Battery status digest includes older battery readings when other activity 
 });
 
 test("Battery status digest lists devices that stopped within the last week, flagged as stopped", async ({
+  smallCptv,
   page,
 }) => {
   const initialDateTime = new Date("2026-05-01T10:00:00Z");
@@ -804,6 +829,7 @@ test("Battery status digest lists devices that stopped within the last week, fla
       dailyDigest: { visitsReport: false, audioReport: false, batteryReport: true },
     },
   });
+  await uploadRecordingToSetProjectTimezone(project, smallCptv, initialDateTime);
   const runTimeForPeriod = (period: number) => {
     const runTime = addDays(initialDateTime, period);
     runTime.setHours(9);

@@ -62,6 +62,9 @@ interface SettingsBase {
 
 export type ThermalRecordingSettings = {
   useLowPowerMode: boolean;
+  // Low power mode with 'instant classify' is "medium power" mode.
+  // The device boots up and uploads any classifications after a detection.
+  instantClassify?: boolean;
 } & SettingsBase;
 
 export type AudioRecordingSettings = {
