@@ -82,6 +82,9 @@ export interface LoadedServerConfig {
 
   // List of devices to ignore when making the service error report.
   deviceErrorIgnoreList: DeviceId[];
+  // List of groups whose devices are ignored when making the service error report
+  // (e.g. groups of devices in development).
+  groupErrorIgnoreList?: GroupId[];
   // List of Cacophony users to ignore in platform usage report
   cacophonyUserIds: UserId[];
   // List of Cacophony groups to ignore in platform usage report

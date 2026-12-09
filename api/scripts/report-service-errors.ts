@@ -17,6 +17,21 @@ import {
 
 await initSequelize();
 
+// Devices ignored in the report: those listed directly in config, plus all
+// devices belonging to the groups listed in config (e.g. devices in development).
+const getIgnoredDeviceIds = async (): Promise<DeviceId[]> => {
+  const ignoredDevices = [...(config.deviceErrorIgnoreList || [])];
+  const ignoredGroups = config.groupErrorIgnoreList || [];
+  if (ignoredGroups.length !== 0) {
+    const groupDevices = await Device.findAll({
+      where: { GroupId: { [Op.in]: ignoredGroups } },
+      attributes: ["id"],
+    });
+    ignoredDevices.push(...groupDevices.map(({ id }) => id));
+  }
+  return ignoredDevices;
+};
+
 const ignoredSaltNodeGroups = [
   "unknown-node-group",
   "tc2-dev",
@@ -200,9 +215,8 @@ const getDevicesFailingSaltUpdatesInReportingPeriod = async (
   fromDate: Date,
   untilDate: Date,
   ignoredNodeGroups: string[],
+  ignoredDevices: DeviceId[],
 ): Promise<Record<string, { id: DeviceId; name: string }[]>> => {
-  const ignoredDevices = config.deviceErrorIgnoreList || [];
-
   const saltEvents = (await Event.findAll({
     where: {
       DeviceId: { [Op.notIn]: ignoredDevices },
@@ -295,6 +309,7 @@ const getDevicesFailingSaltUpdatesInReportingPeriod = async (
 };
 
 const groupedSystemErrors = async (
+  ignoredDevices: DeviceId[],
   fromDate?: Date,
   untilDate?: Date,
 ): Promise<GroupedServiceErrorsByNodeGroup> => {
@@ -308,7 +323,6 @@ const groupedSystemErrors = async (
       where.createdAt[Op.lt] = untilDate;
     }
   }
-  const ignoredDevices = config.deviceErrorIgnoreList || [];
   const serviceErrorEvents = (
     (await Event.findAll({
       where,
@@ -551,7 +565,9 @@ async function main() {
   const startDate = new Date(endDate);
   startDate.setHours(endDate.getHours() - 24);
 
+  const ignoredDevices = await getIgnoredDeviceIds();
   const groupedServiceErrorsByNodeGroup = await groupedSystemErrors(
+    ignoredDevices,
     startDate,
     endDate,
   );
@@ -563,6 +579,7 @@ async function main() {
       startDate,
       endDate,
       ignoredSaltNodeGroups,
+      ignoredDevices,
     );
   if (Object.keys(groupedServiceErrorsByNodeGroup).length === 0) {
     log.info("No service errors in the last 24 hours");
