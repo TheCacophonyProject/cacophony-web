@@ -62,6 +62,26 @@
         </div>
       {{/failingDevices}}
 
+      <div style="margin-top: 30px;font-family:Helvetica, Arial, sans-serif;font-size:24px;font-weight:bold;padding-bottom:12px;color:#333333;padding-right:24px">📋 Other error and warning events 📋</div>
+      {{^otherEvents}}
+      None
+      {{/otherEvents}}
+      {{#otherEvents}}
+        <div class="error-event" style="border-left: 4px solid black;padding-left: 12px;margin-bottom: 24px;">
+          <div style="font-family:Helvetica, Arial, sans-serif;font-size:16px;line-height:16px;margin-bottom: 12px;text-align:left;color:#111111 !important;"><strong>{{type}}</strong> ({{#isError}}error{{/isError}}{{^isError}}warning{{/isError}}): {{count}}</div>
+          <div style="font-family:Helvetica, Arial, sans-serif;font-size:14px;line-height:14px;margin-bottom:16px;text-align:left;color:#111111 !important;">{{from}} &ndash; {{until}}</div>
+          <div style="margin-bottom: 10px;">
+            {{#devices}}
+            <span class="devices-affected" style="display: inline-block;background: #ececec;color: #111 !important;padding: 4px;margin-bottom: 6px;margin-right: 6px;font-weight: bold;font-size: 14px;">
+              <strong class="device-name" style="padding-right: 5px;">{{name}}</strong>
+              <span class="device-id" style="padding: 2px 4px;background: white;font-weight: normal;color: #111 !important;">#{{id}}</span>
+            </span>
+            {{/devices}}
+          </div>
+          <div style="font-size: 11px; background-color: black !important; color: yellowgreen; border-radius: 3px; padding: 3px;"><code style="display: block;">{{sample}}</code></div>
+        </div>
+      {{/otherEvents}}
+
       <br><br>
       &ndash; The Cacophony Team.
       <br><br>

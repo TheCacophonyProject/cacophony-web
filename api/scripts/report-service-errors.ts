@@ -46,6 +46,16 @@ interface LogLine {
   level: LogLevel;
 }
 
+export interface SeverityEventSummary {
+  type: string;
+  severity: "warn" | "error";
+  devices: { id: DeviceId; name: string }[];
+  count: number;
+  from: Date;
+  until: Date;
+  sample: string;
+}
+
 export interface ServiceError {
   devices: { id: DeviceId; name: string }[];
   log: LogLine[];
@@ -543,6 +553,85 @@ const groupedSystemErrors = async (
   return groupedErrorsByNodeGroup;
 };
 
+const MAX_SAMPLE_LENGTH = 300;
+
+// Events of other types (not service errors) that the device reported with a
+// severity of warn or error.  NOTE: severity was added to events later and isn't
+// enforced, so events without one are not included.
+const getOtherSeverityEvents = async (
+  fromDate: Date,
+  untilDate: Date,
+  ignoredDevices: DeviceId[],
+): Promise<SeverityEventSummary[]> => {
+  const events = (await Event.findAll({
+    where: {
+      DeviceId: { [Op.notIn]: ignoredDevices },
+      createdAt: {
+        [Op.gte]: fromDate,
+        [Op.lt]: untilDate,
+      },
+    },
+    order: [["createdAt", "DESC"]],
+    include: [
+      {
+        required: true,
+        model: DetailSnapshot,
+        as: "EventDetail",
+        attributes: ["type", "details"],
+        where: {
+          type: { [Op.notIn]: ["systemError", "salt-update"] },
+          "details.severity": { [Op.in]: ["warn", "error"] },
+        },
+      },
+      {
+        model: Device,
+        attributes: ["deviceName"],
+        required: true,
+      },
+    ],
+    attributes: { exclude: ["updatedAt", "EventDetailId"] },
+    limit: 10000,
+  })) as (Event & {
+    EventDetail: { type: string; details: Record<string, unknown> };
+    Device: { deviceName: string };
+  })[];
+  const summaries: Record<string, SeverityEventSummary> = {};
+  for (const event of events) {
+    const { type, details } = event.EventDetail;
+    const severity = details.severity === "error" ? "error" : "warn";
+    const key = `${severity}:${type}`;
+    const dateTime = event.dateTime as Date;
+    const summary = (summaries[key] = summaries[key] || {
+      type,
+      severity,
+      devices: [],
+      count: 0,
+      from: dateTime,
+      until: dateTime,
+      sample: JSON.stringify(details).slice(0, MAX_SAMPLE_LENGTH),
+    });
+    summary.count++;
+    if (!summary.devices.find(({ id }) => id === event.DeviceId)) {
+      summary.devices.push({
+        id: event.DeviceId,
+        name: event.Device.deviceName,
+      });
+    }
+    if (dateTime < summary.from) {
+      summary.from = dateTime;
+    }
+    if (dateTime > summary.until) {
+      summary.until = dateTime;
+    }
+  }
+  // Errors first, then by number of occurrences.
+  return Object.values(summaries).sort(
+    (a, b) =>
+      Number(b.severity === "error") - Number(a.severity === "error") ||
+      b.count - a.count,
+  );
+};
+
 async function main() {
   if (config.cronScriptProcessingHostname !== os.hostname()) {
     return;
@@ -581,6 +670,11 @@ async function main() {
       ignoredSaltNodeGroups,
       ignoredDevices,
     );
+  const otherEvents = await getOtherSeverityEvents(
+    startDate,
+    endDate,
+    ignoredDevices,
+  );
   if (Object.keys(groupedServiceErrorsByNodeGroup).length === 0) {
     log.info("No service errors in the last 24 hours");
   }
@@ -591,6 +685,7 @@ async function main() {
     endDate,
     groupedServiceErrorsByNodeGroup,
     failingSaltUpdates,
+    otherEvents,
   );
 }
 
