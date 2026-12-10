@@ -9,7 +9,10 @@ import config from "@config";
 import Handlebars from "handlebars";
 import logger from "@/logging.js";
 import type { DeviceId, StationId } from "@typedefs/api/common.js";
-import type { GroupedServiceErrors } from "@/scripts/report-service-errors.js";
+import type {
+  GroupedServiceErrors,
+  SeverityEventSummary,
+} from "@/scripts/report-service-errors.js";
 import { flatClassifications } from "@/classifications/classifications.js";
 
 const commonAttachments = async (): Promise<EmailImageAttachment[]> => {
@@ -720,6 +723,7 @@ export const sendDailyServiceErrorsEmail = async (
   until: Date,
   serviceErrors: Record<string, GroupedServiceErrors[]>,
   devicesFailingSaltUpdate: Record<string, { id: DeviceId; name: string }[]>,
+  otherEvents: SeverityEventSummary[] = [],
   imageAttachments: EmailImageAttachment[] = [],
 ) => {
   const common = commonInterpolants();
@@ -796,6 +800,16 @@ export const sendDailyServiceErrorsEmail = async (
     {
       serviceErrors: errors,
       failingDevices,
+      otherEvents: otherEvents.map((e) => ({
+        type: e.type,
+        isError: e.severity === "error",
+        severity: e.severity,
+        devices: e.devices,
+        count: `${e.count} instance${e.count !== 1 ? "s" : ""}`,
+        from: dateFormat.format(e.from),
+        until: dateFormat.format(e.until),
+        sample: e.sample,
+      })),
       fromDate,
       untilDate,
       ...common,
