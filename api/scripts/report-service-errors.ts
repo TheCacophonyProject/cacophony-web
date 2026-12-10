@@ -632,6 +632,35 @@ const getOtherSeverityEvents = async (
   );
 };
 
+// Post the report as JSON to the configured endpoint (if any), so it can be
+// processed by something other than a person reading the email.
+const postReportToWebhook = async (report: unknown) => {
+  const webhook = config.serviceErrorsWebhook;
+  if (!webhook?.url) {
+    return;
+  }
+  try {
+    const response = await fetch(webhook.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${webhook.password}`,
+      },
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) {
+      log.error(
+        `Posting service errors report to webhook failed: ${response.status} ${response.statusText}`,
+      );
+    }
+  } catch (e) {
+    log.error(
+      `Posting service errors report to webhook failed: ${e instanceof Error ? e.message : JSON.stringify(e)}`,
+    );
+  }
+};
+
 async function main() {
   if (config.cronScriptProcessingHostname !== os.hostname()) {
     return;
@@ -687,6 +716,13 @@ async function main() {
     failingSaltUpdates,
     otherEvents,
   );
+  await postReportToWebhook({
+    from: startDate,
+    until: endDate,
+    serviceErrors: groupedServiceErrorsByNodeGroup,
+    failingSaltUpdates,
+    otherEvents,
+  });
 }
 
 try {

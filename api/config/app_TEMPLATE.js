@@ -81,6 +81,9 @@ export const groupNamesWithRedactedThermalRecordings = [
 export const deviceErrorIgnoreList = [];
 // List of groups to ignore (all of their devices) when making the service error report.
 export const groupErrorIgnoreList = [];
+// Optionally also post the daily service errors report as JSON to an endpoint
+// (password is sent as a bearer token). If used, also add it to the default export below.
+// export const serviceErrorsWebhook = { url: "https://example.com/report", password: "" };
 // List of Cacophony users to ignore in platform usage report
 export const cacophonyUserIds = [];
 // List of Cacophony groups to ignore in platform usage report
