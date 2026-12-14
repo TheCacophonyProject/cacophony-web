@@ -67,6 +67,35 @@ interface RecordingUploadSuppliedData {
   metadata?: RecordingDataSuppliedMetadata;
 }
 
+/**
+ * The status of a low power recording, from the motion config field of its CPTV header:
+ * "startup" and "shutdown" for status recordings, "test" for a user requested test recording.
+ * tc2-firmware writes `status: <status>`; releases up to 0.8.5 wrote `test: true` for a test
+ * recording instead, so that's accepted too. Other motion configs (e.g. thermal-recorder's,
+ * or a JSON object with a `status` key) give their `status` if they have one.
+ */
+export const statusFromMotionConfig = (
+  motionConfig: string | null | undefined,
+): string | undefined => {
+  if (typeof motionConfig !== "string") {
+    return undefined;
+  }
+  const mc = motionConfig.trim();
+  if (mc.startsWith("status:")) {
+    return mc.slice("status:".length).trim() || undefined;
+  }
+  if (mc === "test: true") {
+    return "test";
+  }
+  try {
+    const status = JSON.parse(mc)?.status;
+    return typeof status === "string" && status ? status : undefined;
+  } catch (_e) {
+    // Not JSON, so no status.
+    return undefined;
+  }
+};
+
 const mergeEmbeddedDataWithSuppliedRecordingData = (
   data: RecordingUploadSuppliedData,
   recordingUploadData: RecordingFileUploadResult,
@@ -105,21 +134,12 @@ const mergeEmbeddedDataWithSuppliedRecordingData = (
 
     if ("motionConfig" in mergedData) {
       // See if it's a low power test/startup/shutdown recording.
-      try {
-        let mc = mergedData.motionConfig as string;
-        if (mc.startsWith("status:")) {
-          mc = `{ "status": "${mc.replace("status:", "").trim()}" }`;
+      const status = statusFromMotionConfig(mergedData.motionConfig as string);
+      if (status) {
+        if (!mergedData.additionalMetadata) {
+          mergedData.additionalMetadata = {};
         }
-        const motionConfig = JSON.parse(mc);
-
-        if (motionConfig.status) {
-          if (!mergedData.additionalMetadata) {
-            mergedData.additionalMetadata = {};
-          }
-          mergedData.additionalMetadata.status = motionConfig.status;
-        }
-      } catch (_e) {
-        // Failed to parse motion config JSON.
+        mergedData.additionalMetadata.status = status;
       }
     }
 
