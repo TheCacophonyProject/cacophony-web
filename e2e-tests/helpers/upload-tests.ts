@@ -6,6 +6,7 @@ export type FileFixtures = {
   // Thermal recordings
   smallCptv: ArrayBuffer;
   testLowPowerCptv: ArrayBuffer;
+  testLowPowerLegacyCptv: ArrayBuffer;
   testHighPowerCptv: ArrayBuffer;
   startupCptv: ArrayBuffer;
   shutdownCptv: ArrayBuffer;
@@ -69,9 +70,15 @@ export const test = base.extend<FileFixtures & { globalHooks: void }>({
     const file = await readFile("./file-fixtures/small.cptv");
     await use(file.buffer as ArrayBuffer);
   },
+  // A low power test recording, made by the RP2040 at the user's request: startup-status.cptv with
+  // the motion config tc2-firmware writes for a test recording, `status: test`.
   testLowPowerCptv: async ({}, use) => {
-    // TODO
-    const file = await readFile("./file-fixtures/small.cptv");
+    const file = await readFile("./file-fixtures/test-status.cptv");
+    await use(file.buffer as ArrayBuffer);
+  },
+  // The same, as tc2-firmware up to 0.8.5 made it, with the motion config `test: true`.
+  testLowPowerLegacyCptv: async ({}, use) => {
+    const file = await readFile("./file-fixtures/test-status-legacy.cptv");
     await use(file.buffer as ArrayBuffer);
   },
   testHighPowerCptv: async ({}, use) => {

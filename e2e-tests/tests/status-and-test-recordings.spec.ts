@@ -12,11 +12,10 @@ import { checkActivity } from "@/helpers/activity-book-keeping-checks";
 import { RecordingId } from "@shared/api/common";
 
 test("Device is able to upload a test thermal recording, and have it marked as such", async ({
-  smallCptv,
+  testLowPowerCptv,
 }) => {
-  // TODO: Correct fixture
-
-  // Upload a test recording, and then check that the returned recording metadata has it marked as test.
+  // Upload a low power test recording (motion config `status: test` in its CPTV header), and then
+  // check that the returned recording metadata has it marked as test.
   const project = await createProjectWithUserAndDevice();
   const deviceHandle = project.getDevice();
   const adminUserHandle = project.getAdminUser();
@@ -24,7 +23,7 @@ test("Device is able to upload a test thermal recording, and have it marked as s
   const recordingId = await uploadThermalTestRecordingFromDevice({
     deviceHandle,
     location: project.locationBase,
-    file: smallCptv,
+    file: testLowPowerCptv,
     recordingDateTime: new Date(),
   });
   expect(recordingId, "uploaded recording").not.toBeNull();
@@ -39,6 +38,30 @@ test("Device is able to upload a test thermal recording, and have it marked as s
 
   // Make sure test recording changed book-keeping times
   await checkActivity(project, requestTime, "device", uploadedRecording);
+});
+
+test("Device is able to upload a test thermal recording from older firmware, and have it marked as such", async ({
+  testLowPowerLegacyCptv,
+}) => {
+  // tc2-firmware up to 0.8.5 writes `test: true` as the motion config of a test recording.
+  const project = await createProjectWithUserAndDevice();
+  const deviceHandle = project.getDevice();
+  const adminUserHandle = project.getAdminUser();
+  const recordingId = await uploadThermalTestRecordingFromDevice({
+    deviceHandle,
+    location: project.locationBase,
+    file: testLowPowerLegacyCptv,
+    recordingDateTime: new Date(),
+  });
+  expect(recordingId, "uploaded recording").not.toBeNull();
+  const uploadedRecording = (await getRecordingAsUser(
+    adminUserHandle,
+    recordingId as RecordingId,
+  )) as ApiThermalRecordingResponse;
+  expect(uploadedRecording.additionalMetadata).toBeDefined();
+  expect(uploadedRecording.additionalMetadata!.status, "recording is a test recording").toEqual(
+    "test",
+  );
 });
 
 test("Device is able to upload a startup thermal recording, and have it marked as such", async ({
