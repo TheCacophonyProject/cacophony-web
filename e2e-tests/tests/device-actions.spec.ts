@@ -11,12 +11,13 @@ import {
   ApiDeviceResponse,
   DeviceActionDecision,
   TrapSettings,
+  CommsSettings,
 } from "@shared/api/device";
 import { DeviceSim } from "@/helpers/device-sim";
 import { addHours, addMinutes, addSeconds } from "@/helpers/date-helpers";
 import { uploadThermalRecordingFromDevice } from "@/helpers/recording-uploads";
 import { confirmEmailAddressViaApi, waitForEmail } from "@/helpers/email-utils";
-import { DeviceActionStatus } from "@shared/api/consts";
+import { DeviceCommsMode, DeviceActionStatus } from "@shared/api/consts";
 import { getEmail } from "@/helpers/browse-helpers";
 import { ApiGroupResponse } from "@shared/api/group";
 
@@ -32,7 +33,13 @@ test("A user sets trap configuration", async () => {
     target: {},
     defaultState: "armed",
     updated: addMinutes(initialDateTime, 1).toISOString(),
+  };
+
+  // A trap works while the device's comms is enabled with an output that controls it.
+  const commsSettings: CommsSettings = {
     enabled: true,
+    mode: DeviceCommsMode.TrapControl,
+    updated: trapSettings.updated,
   };
 
   // NOTE: When a user sets trap settings via browse, if existing trap settings
@@ -42,6 +49,7 @@ test("A user sets trap configuration", async () => {
   // TODO: UI tests for these cases.
   await AdminUser.Devices.updateDeviceSettings(deviceHandle.id, {
     trap: trapSettings,
+    comms: commsSettings,
   });
 
   {
@@ -95,10 +103,17 @@ test("A device polls for actions", async ({ smallCptv }) => {
     target: { possum: 80, cat: 80 },
     defaultState: "armed",
     updated: addMinutes(initialDateTime, 1).toISOString(),
+  };
+
+  // A trap works while the device's comms is enabled with an output that controls it.
+  const commsSettings: CommsSettings = {
     enabled: true,
+    mode: DeviceCommsMode.TrapControl,
+    updated: trapSettings.updated,
   };
   await AdminUser.Devices.updateDeviceSettings(deviceHandle.id, {
     trap: trapSettings,
+    comms: commsSettings,
   });
   await device.syncSettings();
 
@@ -306,10 +321,17 @@ test("A user gets a notification email if there is a trap action pending, unless
     target: { possum: 80, cat: 80 },
     defaultState: "armed",
     updated: addMinutes(initialDateTime, 1).toISOString(),
+  };
+
+  // A trap works while the device's comms is enabled with an output that controls it.
+  const commsSettings: CommsSettings = {
     enabled: true,
+    mode: DeviceCommsMode.TrapControl,
+    updated: trapSettings.updated,
   };
   await AdminUser.Devices.updateDeviceSettings(deviceHandle.id, {
     trap: trapSettings,
+    comms: commsSettings,
   });
   await device.syncSettings();
 

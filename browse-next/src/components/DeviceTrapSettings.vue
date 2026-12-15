@@ -33,7 +33,10 @@ import type {
   TrapSettings,
   TrapSpeciesConfidences,
 } from "@typedefs/api/device";
-import { TrapSpeciesConfidence } from "@typedefs/api/consts.ts";
+import {
+  DeviceCommsMode,
+  TrapSpeciesConfidence,
+} from "@typedefs/api/consts.ts";
 import { recordingWindowDescriptionForSettings } from "@/components/recordingWindowUtils.ts";
 import { currentSelectedProject } from "@models/provides.ts";
 import {
@@ -80,13 +83,21 @@ const trapMode = ref<"armed" | "safe">("armed");
 const showCaptureTargetsModal = ref<boolean>(false);
 const showProtectedModal = ref<boolean>(false);
 const trapIsEnabled = ref<boolean>(false);
+// The device's comms outputs that control a trap. Which one is set (and that comms has been set
+// up at all) is done on the device, so it's only possible to turn the trap on or off here when
+// it's one of these.
+const trapCommsModes = [DeviceCommsMode.TrapControl, DeviceCommsMode.Simple];
+const commsControlsTrap = computed<boolean>(
+  () =>
+    settings.value?.comms?.mode !== undefined &&
+    trapCommsModes.includes(settings.value.comms.mode),
+);
 const showSetDeviceToHighPowerModal = ref<boolean>(false);
 const settings = ref<ApiDeviceHistorySettings | null>(null);
 const settingsLoading = ref<boolean>(false);
 const deviceId = Number(route.params.deviceId) as DeviceId;
 
 const defaultTrapState = (): TrapSettings => ({
-  enabled: false,
   target: {},
   protect: {},
   defaultState: "armed",
@@ -111,10 +122,15 @@ watch(showProtectedModal, (show: boolean) => {
 
 watch(trapIsEnabled, (nextEnabled: boolean, prevEnabled: boolean) => {
   if (nextEnabled !== prevEnabled) {
-    const updatedAt = new Date().toISOString();
+    // The trap works while the device's comms is enabled, so this turns comms on or off,
+    // keeping the rest of its settings as the device reported them (the API replaces the
+    // whole section when it's changed).
     settings.value!.trap = settings.value!.trap || defaultTrapState();
-    settings.value!.trap.enabled = nextEnabled;
-    settings.value!.trap.updated = updatedAt;
+    settings.value!.comms = {
+      ...(settings.value!.comms || {}),
+      enabled: nextEnabled,
+      updated: new Date().toISOString(),
+    };
     if (nextEnabled) {
       // Safe to flip on immediately, without waiting for the save to
       // complete - enabling this trap definitely means the project now has
@@ -198,7 +214,8 @@ onBeforeMount(async () => {
   const response = await ClientApi.Devices.getSettingsForDevice(deviceId);
   if (response.success) {
     settings.value = response.result.settings || {};
-    trapIsEnabled.value = settings.value?.trap?.enabled || false;
+    trapIsEnabled.value =
+      (settings.value?.comms?.enabled && commsControlsTrap.value) || false;
     trapMode.value = settings.value?.trap?.defaultState || "armed";
     watchSettings = watch(() => settings.value, settingsUpdated, {
       deep: true,
@@ -490,6 +507,20 @@ const showAlertIfDeviceAutomaticallySetToHighPowerMode = (
             <span class="text-secondary">Saving</span>
           </div>
         </template>
+        <b-alert
+          :model-value="!commsControlsTrap"
+          variant="warning"
+          :no-animation="true"
+          class="mb-3"
+          data-cy="comms not set up for a trap"
+        >
+          <div class="d-flex">
+            <material-symbol name="warning" class="me-2" size="1.25rem" />
+            This device's comms isn't set up to control a trap. Set its comms
+            output to trap control (or simple) on the device, with Sidekick,
+            before enabling the trap here.
+          </div>
+        </b-alert>
         <p>
           Enable a trap to configure its settings. Enabling a trap will set the
           device connected to it to high power mode. <br />
@@ -499,6 +530,7 @@ const showAlertIfDeviceAutomaticallySetToHighPowerMode = (
           switch
           size="lg"
           v-model="trapIsEnabled"
+          :disabled="!commsControlsTrap"
           class="mb-3 fw-medium"
           data-cy="toggle trap enabled"
           @update:model-value="
