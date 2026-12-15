@@ -78,7 +78,7 @@ import type {
 import type { ApiScheduleResponse } from "@typedefs/api/schedule.js";
 import { mapSchedule } from "@api/V1/Schedule.js";
 import { mapStation, mapStations } from "./Station.js";
-import { HttpStatusCode } from "@typedefs/api/consts.js";
+import { DeviceCommsMode, HttpStatusCode } from "@typedefs/api/consts.js";
 import { urlNormaliseName } from "@/emails/htmlEmailUtils.js";
 import {
   HasManyAddAssociationMixinOptions,
@@ -1713,7 +1713,8 @@ export default function (app: Application, baseUrl: string) {
       if (request.query["only-active"]) {
         deviceWhere.active = true;
       }
-      // Traps: get all devices with a latest device history where there is a trap enabled in settings.
+      // Traps: get all devices with a latest device history where comms is enabled, running an
+      // output that controls a trap.
       const latestDeviceHistories = await DeviceHistory.findAll({
         attributes: [
           [
@@ -1728,7 +1729,10 @@ export default function (app: Application, baseUrl: string) {
         where: {
           [Op.and]: [
             Sequelize.literal(
-              `("DeviceHistory".settings->'trap'->>'enabled')::boolean = true`,
+              `("DeviceHistory".settings->'comms'->>'enabled')::boolean = true`,
+            ),
+            Sequelize.literal(
+              `"DeviceHistory".settings->'comms'->>'mode' IN ('${DeviceCommsMode.TrapControl}', '${DeviceCommsMode.Simple}')`,
             ),
           ],
         },

@@ -138,6 +138,13 @@ export enum AcceptableTag {
   Incursion = "incursion",
 }
 
+export enum DeviceCommsMode {
+  TrapControl = "trap-control",
+  Simple = "simple",
+  JsonOut = "json-out",
+  AtEsl = "at-esl",
+}
+
 export enum DeviceType {
   Audio = "audio",
   Thermal = "thermal",

@@ -17,11 +17,21 @@ import { uploadThermalRecordingFromDevice } from "@/helpers/recording-uploads";
 import { Page } from "@playwright/test";
 import { DeviceSim } from "@/helpers/device-sim";
 import { DeviceActionDecision } from "@shared/api/device";
+import { DeviceCommsMode } from "@shared/api/consts";
 
 const signInNewAdminUserAndEnableATrap = async (page: Page, project: ProjectBundle) => {
   const adminUser = project.getAdminUser();
   const projectName = project.projectHandle.testId;
   const deviceHandle = project.getDevice();
+  // A trap can be turned on and off in browse once the device has been set up (physically,
+  // with Sidekick) to use a comms output that controls one.
+  await project.api().Devices.updateDeviceSettings(deviceHandle.id, {
+    comms: {
+      enabled: false,
+      mode: DeviceCommsMode.TrapControl,
+      updated: new Date().toISOString(),
+    },
+  });
   await test.step("Sign in user", async () => {
     await confirmEmailAddressViaApi(adminUser);
     // Log in user.

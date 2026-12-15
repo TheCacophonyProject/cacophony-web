@@ -15,6 +15,7 @@ import {
   DeviceActionStatus,
   DeviceThermalModelOutputLabel,
   type DeviceType,
+  type DeviceCommsMode,
 } from "./consts.ts";
 import { type ApiGroupUserResponse } from "./group.ts";
 
@@ -96,7 +97,21 @@ export type TrapSettings = {
   // This setting is about whether the trap will trigger before there is any
   // AI classification, or if it waits for a positive classification before triggering.
   defaultState: TrapMode;
+} & SettingsBase;
+
+// The device's comms (what a trap or the Celium network is connected to), as the device
+// reports it, and as it can be changed from here. Sidekick calls "trap-control" "uart".
+export type CommsPowerOutput = "on" | "off" | "comms-only";
+export type CommsSettings = {
   enabled: boolean;
+  mode?: DeviceCommsMode;
+  // Species the non-trap outputs (at-esl) send classifications of, with the confidence
+  // from 0 to 100 that the device's classifier needs for each. Not the trap's `target`.
+  target?: TrapSpeciesConfidences;
+  bluetooth?: boolean;
+  powerOutput?: CommsPowerOutput;
+  // A duration like "30s".
+  powerUpDuration?: string;
 } & SettingsBase;
 
 export type ImageMimeTypes =
@@ -126,6 +141,7 @@ export interface ApiDeviceHistorySettings extends Record<string, unknown> {
   windows?: WindowsSettings;
   battery?: BatterySettings;
   trap?: TrapSettings;
+  comms?: CommsSettings;
   location?: LatLng;
   synced?: boolean;
 }
