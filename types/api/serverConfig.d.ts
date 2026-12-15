@@ -82,6 +82,15 @@ export interface LoadedServerConfig {
 
   // List of devices to ignore when making the service error report.
   deviceErrorIgnoreList: DeviceId[];
+  // List of groups whose devices are ignored when making the service error report
+  // (e.g. groups of devices in development).
+  groupErrorIgnoreList?: GroupId[];
+  // If set, the daily service errors report is also posted as JSON to this URL
+  // (with the password as a bearer token), in addition to being emailed.
+  serviceErrorsWebhook?: {
+    url: string;
+    password: string;
+  };
   // List of Cacophony users to ignore in platform usage report
   cacophonyUserIds: UserId[];
   // List of Cacophony groups to ignore in platform usage report

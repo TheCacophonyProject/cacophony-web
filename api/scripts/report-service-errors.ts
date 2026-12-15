@@ -17,6 +17,21 @@ import {
 
 await initSequelize();
 
+// Devices ignored in the report: those listed directly in config, plus all
+// devices belonging to the groups listed in config (e.g. devices in development).
+const getIgnoredDeviceIds = async (): Promise<DeviceId[]> => {
+  const ignoredDevices = [...(config.deviceErrorIgnoreList || [])];
+  const ignoredGroups = config.groupErrorIgnoreList || [];
+  if (ignoredGroups.length !== 0) {
+    const groupDevices = await Device.findAll({
+      where: { GroupId: { [Op.in]: ignoredGroups } },
+      attributes: ["id"],
+    });
+    ignoredDevices.push(...groupDevices.map(({ id }) => id));
+  }
+  return ignoredDevices;
+};
+
 const ignoredSaltNodeGroups = [
   "unknown-node-group",
   "tc2-dev",
@@ -29,6 +44,16 @@ type AugmentedServiceErrorEvent = ServiceErrorEvent & { unitVersion?: string };
 interface LogLine {
   line: string;
   level: LogLevel;
+}
+
+export interface SeverityEventSummary {
+  type: string;
+  severity: "warn" | "error";
+  devices: { id: DeviceId; name: string }[];
+  count: number;
+  from: Date;
+  until: Date;
+  sample: string;
 }
 
 export interface ServiceError {
@@ -200,9 +225,8 @@ const getDevicesFailingSaltUpdatesInReportingPeriod = async (
   fromDate: Date,
   untilDate: Date,
   ignoredNodeGroups: string[],
+  ignoredDevices: DeviceId[],
 ): Promise<Record<string, { id: DeviceId; name: string }[]>> => {
-  const ignoredDevices = config.deviceErrorIgnoreList || [];
-
   const saltEvents = (await Event.findAll({
     where: {
       DeviceId: { [Op.notIn]: ignoredDevices },
@@ -295,6 +319,7 @@ const getDevicesFailingSaltUpdatesInReportingPeriod = async (
 };
 
 const groupedSystemErrors = async (
+  ignoredDevices: DeviceId[],
   fromDate?: Date,
   untilDate?: Date,
 ): Promise<GroupedServiceErrorsByNodeGroup> => {
@@ -308,7 +333,6 @@ const groupedSystemErrors = async (
       where.createdAt[Op.lt] = untilDate;
     }
   }
-  const ignoredDevices = config.deviceErrorIgnoreList || [];
   const serviceErrorEvents = (
     (await Event.findAll({
       where,
@@ -529,6 +553,114 @@ const groupedSystemErrors = async (
   return groupedErrorsByNodeGroup;
 };
 
+const MAX_SAMPLE_LENGTH = 300;
+
+// Events of other types (not service errors) that the device reported with a
+// severity of warn or error.  NOTE: severity was added to events later and isn't
+// enforced, so events without one are not included.
+const getOtherSeverityEvents = async (
+  fromDate: Date,
+  untilDate: Date,
+  ignoredDevices: DeviceId[],
+): Promise<SeverityEventSummary[]> => {
+  const events = (await Event.findAll({
+    where: {
+      DeviceId: { [Op.notIn]: ignoredDevices },
+      createdAt: {
+        [Op.gte]: fromDate,
+        [Op.lt]: untilDate,
+      },
+    },
+    order: [["createdAt", "DESC"]],
+    include: [
+      {
+        required: true,
+        model: DetailSnapshot,
+        as: "EventDetail",
+        attributes: ["type", "details"],
+        where: {
+          type: { [Op.notIn]: ["systemError", "salt-update"] },
+          "details.severity": { [Op.in]: ["warn", "error"] },
+        },
+      },
+      {
+        model: Device,
+        attributes: ["deviceName"],
+        required: true,
+      },
+    ],
+    attributes: { exclude: ["updatedAt", "EventDetailId"] },
+    limit: 10000,
+  })) as (Event & {
+    EventDetail: { type: string; details: Record<string, unknown> };
+    Device: { deviceName: string };
+  })[];
+  const summaries: Record<string, SeverityEventSummary> = {};
+  for (const event of events) {
+    const { type, details } = event.EventDetail;
+    const severity = details.severity === "error" ? "error" : "warn";
+    const key = `${severity}:${type}`;
+    const dateTime = event.dateTime as Date;
+    const summary = (summaries[key] = summaries[key] || {
+      type,
+      severity,
+      devices: [],
+      count: 0,
+      from: dateTime,
+      until: dateTime,
+      sample: JSON.stringify(details).slice(0, MAX_SAMPLE_LENGTH),
+    });
+    summary.count++;
+    if (!summary.devices.find(({ id }) => id === event.DeviceId)) {
+      summary.devices.push({
+        id: event.DeviceId,
+        name: event.Device.deviceName,
+      });
+    }
+    if (dateTime < summary.from) {
+      summary.from = dateTime;
+    }
+    if (dateTime > summary.until) {
+      summary.until = dateTime;
+    }
+  }
+  // Errors first, then by number of occurrences.
+  return Object.values(summaries).sort(
+    (a, b) =>
+      Number(b.severity === "error") - Number(a.severity === "error") ||
+      b.count - a.count,
+  );
+};
+
+// Post the report as JSON to the configured endpoint (if any), so it can be
+// processed by something other than a person reading the email.
+const postReportToWebhook = async (report: unknown) => {
+  const webhook = config.serviceErrorsWebhook;
+  if (!webhook?.url) {
+    return;
+  }
+  try {
+    const response = await fetch(webhook.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${webhook.password}`,
+      },
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) {
+      log.error(
+        `Posting service errors report to webhook failed: ${response.status} ${response.statusText}`,
+      );
+    }
+  } catch (e) {
+    log.error(
+      `Posting service errors report to webhook failed: ${e instanceof Error ? e.message : JSON.stringify(e)}`,
+    );
+  }
+};
+
 async function main() {
   if (config.cronScriptProcessingHostname !== os.hostname()) {
     return;
@@ -551,7 +683,9 @@ async function main() {
   const startDate = new Date(endDate);
   startDate.setHours(endDate.getHours() - 24);
 
+  const ignoredDevices = await getIgnoredDeviceIds();
   const groupedServiceErrorsByNodeGroup = await groupedSystemErrors(
+    ignoredDevices,
     startDate,
     endDate,
   );
@@ -563,7 +697,13 @@ async function main() {
       startDate,
       endDate,
       ignoredSaltNodeGroups,
+      ignoredDevices,
     );
+  const otherEvents = await getOtherSeverityEvents(
+    startDate,
+    endDate,
+    ignoredDevices,
+  );
   if (Object.keys(groupedServiceErrorsByNodeGroup).length === 0) {
     log.info("No service errors in the last 24 hours");
   }
@@ -574,7 +714,15 @@ async function main() {
     endDate,
     groupedServiceErrorsByNodeGroup,
     failingSaltUpdates,
+    otherEvents,
   );
+  await postReportToWebhook({
+    from: startDate,
+    until: endDate,
+    serviceErrors: groupedServiceErrorsByNodeGroup,
+    failingSaltUpdates,
+    otherEvents,
+  });
 }
 
 try {
